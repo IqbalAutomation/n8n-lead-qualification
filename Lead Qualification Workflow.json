@@ -1,0 +1,809 @@
+{
+  "name": "Lead Qualification Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-lead",
+        "options": {}
+      },
+      "name": "Receive New Lead (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        -288,
+        -32
+      ],
+      "typeVersion": 1,
+      "webhookPath": "lead-intake",
+      "authentication": null,
+      "id": "22a415f5-0b35-46da-9ed0-1ddb839a6b43",
+      "webhookId": "d60eea59-2c5d-46f4-99dc-807e518c2f68",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "functionCode": "// Get raw data from webhook\n// Sometimes data is in $json, sometimes in $json.body\nconst raw = $json.body || $json;\n\n// Helper: safely read and trim string\nconst clean = (value) => (value || \"\").toString().trim();\n\n// Normalize fields from different possible keys\nconst firstName = clean(\n  raw.first_name ||\n  raw.First_name ||\n  raw[\"First name\"] ||\n  raw.firstname ||\n  raw.FirstName\n);\n\nconst lastName = clean(\n  raw.last_name ||\n  raw.Last_name ||\n  raw.Lastname ||\n  raw[\"Last name\"] ||\n  raw.lastName\n);\n\nlet email = clean(\n  raw.email ||\n  raw.Email ||\n  raw.eMail\n);\n// Lowercase email\nif (email) {\n  email = email.toLowerCase();\n}\n\nlet phone = clean(\n  raw.phone ||\n  raw.Phone ||\n  raw[\"Phone number\"]\n);\n// Simple phone normalization: remove spaces, dashes etc.\nif (phone) {\n  phone = phone.replace(/[\\s-]/g, \"\");\n}\n\nconst company = clean(\n  raw.company ||\n  raw.Company\n);\n\nconst website = clean(\n  raw.website ||\n  raw.Website ||\n  raw[\"Web site\"]\n);\n\nconst source = clean(\n  raw.source ||\n  raw.Source\n);\n\nconst message = clean(\n  raw.message ||\n  raw.Message ||\n  raw[\"Message\"]\n);\n\n// Return a clean, simple lead object\nreturn [\n  {\n    first_name: firstName,\n    last_name: lastName,\n    email,\n    phone,\n    company,\n    website,\n    source,\n    message\n  }\n];\n"
+      },
+      "name": "Clean Lead Data",
+      "type": "n8n-nodes-base.function",
+      "position": [
+        -112,
+        -32
+      ],
+      "typeVersion": 1,
+      "id": "dd892ff9-9583-45da-b7aa-d8ecc183aa16"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c54a204a-0ac9-4c19-952e-c63952d5e9f9",
+              "leftValue": "={{ $json[\"Domain\"] || \"\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        -48
+      ],
+      "id": "9ff1a86a-0ab0-4e86-9da3-87c28304d1de",
+      "name": "Check Temp Mail Domain"
+    },
+    {
+      "parameters": {
+        "functionCode": "// Get full lead data from Clean Lead Data node\nconst lead = $node[\"Clean Lead Data\"].json;\n\n// Google Sheet matched domain (from Find Temp Domain node)\nconst tempDomain = $json.Domain || null;\n\nreturn [\n  {\n    ...lead,                     // Keep original lead data\n    status: \"rejected_temp_email\",\n    reason: \"Temporary email domain detected\",\n    tempDomain: tempDomain,      // Matched temp domain from sheet\n    rejectedAt: new Date().toISOString()\n  }\n];\n"
+      },
+      "name": "Set Rejected Temp Email Status",
+      "type": "n8n-nodes-base.function",
+      "position": [
+        304,
+        176
+      ],
+      "typeVersion": 1,
+      "id": "c2caa1ea-8b72-4761-8ee3-753af3fadc62"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1vYleQx0L_w1GKka1kSTSZtQ9wOgy9Qzx-VaYYBiL_Yw/edit?usp=sharing",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1vYleQx0L_w1GKka1kSTSZtQ9wOgy9Qzx-VaYYBiL_Yw/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Domain",
+              "lookupValue": "={{ $json.email.split(\"@\")[1] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        288,
+        -48
+      ],
+      "id": "c5fa0e7d-6689-4ad6-bac6-3ef6ee9254bc",
+      "name": "Find Temp Domain",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "id": "1m6DUKNpGX9Snjfs",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1Dk5veBbmxjCGDp6zFr3e-S-dmn3GhCkyK8Vk99F3rHA/edit?usp=sharing",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Dk5veBbmxjCGDp6zFr3e-S-dmn3GhCkyK8Vk99F3rHA/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Email",
+              "lookupValue": "={{ $('Clean Lead Data').item.json.email }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        480,
+        176
+      ],
+      "id": "3e31ba04-3363-450d-a9f4-a8e53bb64b61",
+      "name": "Find Duplicate Lead",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "id": "1m6DUKNpGX9Snjfs",
+          "name": "Google Service Account account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c54a204a-0ac9-4c19-952e-c63952d5e9f9",
+              "leftValue": "={{ $json.row_number }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        64
+      ],
+      "id": "aa84ca8d-1445-43e0-a0df-d0ecb45ddbfb",
+      "name": "Check Duplicate Lead"
+    },
+    {
+      "parameters": {
+        "functionCode": "// Get normalized, cleaned lead data from \"Clean Lead Data\" node\nconst lead = $node[\"Clean Lead Data\"].json;\n\n// Prepare final lead object for Google Sheets\nreturn [\n  {\n    first_name: lead.first_name || \"\",\n    last_name: lead.last_name || \"\",\n    email: lead.email || \"\",\n    phone: lead.phone || \"\",\n    company: lead.company || \"\",\n    website: lead.website || \"\",\n    source: lead.source || \"\",\n    message: (lead.message || \"\").trim()\n  }\n];\n"
+      },
+      "name": "Rewrite message",
+      "type": "n8n-nodes-base.function",
+      "position": [
+        832,
+        128
+      ],
+      "typeVersion": 1,
+      "id": "0876d2ca-8092-4364-9d43-b41cc8ba6822"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4c953b08-f1e0-4a44-92a5-7a298226214c",
+              "leftValue": "={{$json[\"first_name\"]}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "eaba3799-d5a0-4d5d-96b4-dfc20177e0e4",
+              "leftValue": "={{$json[\"email\"]}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "091ab2dc-0907-4e65-a1e3-3a0e3654eed5",
+              "leftValue": "={{ /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test($json.email) }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "1f79b700-1fa1-4581-a474-a9e2b4945108",
+              "leftValue": "={{$json[\"phone\"]}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "bc6fb649-ec60-4b4c-959c-84044f3ebcc3",
+              "leftValue": "={{$json[\"company\"]}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        80,
+        -32
+      ],
+      "id": "2dabc16e-dfe3-421f-a181-2ab1928c58cd",
+      "name": "Check Invalid Lead",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "functionCode": "// Incoming cleaned lead data\nconst lead = $node[\"Clean Lead Data\"].json;\n\n// Reject only if email is missing or empty\nif (!lead.email || lead.email.trim() === \"\") {\n  return [\n    {\n      first_name: lead.first_name || \"\",\n      last_name: lead.last_name || \"\",\n      email: lead.email || \"\",\n      phone: lead.phone || \"\",\n      company: lead.company || \"\",\n      website: lead.website || \"\",\n      source: lead.source || \"\",\n      message: lead.message || \"\",\n      status: \"rejected_invalid_lead\",\n      reason: \"Email is missing\",\n      rejectedAt: new Date().toISOString()\n    }\n  ];\n}\n\n// Email exists → lead is valid → forward it without rejecting\nreturn [ lead ];\n"
+      },
+      "name": "Rejects Invalid Lead Status",
+      "type": "n8n-nodes-base.function",
+      "position": [
+        80,
+        176
+      ],
+      "typeVersion": 1,
+      "id": "0a51dc00-4382-4d80-bbc5-a5d80ac73103"
+    },
+    {
+      "parameters": {
+        "functionCode": "// Get the new lead data from \"Clean Lead Data\" node\nconst newLead = $node[\"Clean Lead Data\"].json;\n\n// Existing lead found in the sheet (from Find Duplicate Lead / Check Duplicate Lead)\nconst existingLead = $json;\n\nreturn [\n  {\n    // Keep the new lead data\n    ...newLead,\n\n    // Mark this lead as rejected because it's a duplicate\n    status: \"rejected_duplicate\",\n    reason: \"Duplicate email found in main lead sheet\",\n\n    // Optional debug/info fields\n    duplicateEmail: existingLead.email || newLead.email || null,\n    duplicateRowNumber: existingLead.row_number || null,\n    rejectedAt: new Date().toISOString()\n  }\n];"
+      },
+      "name": "Set Rejected Duplicate status",
+      "type": "n8n-nodes-base.function",
+      "position": [
+        832,
+        272
+      ],
+      "typeVersion": 1,
+      "id": "00193dc2-3272-447f-b85d-c3693a7b1123"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1Dk5veBbmxjCGDp6zFr3e-S-dmn3GhCkyK8Vk99F3rHA/edit?usp=sharing",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Dk5veBbmxjCGDp6zFr3e-S-dmn3GhCkyK8Vk99F3rHA/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "First name": "={{$json.first_name}}",
+            "Lastname": "={{$json.last_name}}",
+            "Email": "={{$json.email}}",
+            "Phone": "={{$json.phone}}",
+            "Company": "={{$json.company}}",
+            "website": "={{$json.website}}",
+            "source": "={{$json.source}}",
+            "message": "={{$json.message}}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "First name",
+              "displayName": "First name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Lastname",
+              "displayName": "Lastname",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1024,
+        48
+      ],
+      "id": "55d27f90-92f0-42f6-9f1b-eeaf86092d0d",
+      "name": "Add Lead Google Sheet",
+      "credentials": {
+        "googleApi": {
+          "id": "1m6DUKNpGX9Snjfs",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d60b548e-871c-43c6-aa88-5372d375474b",
+              "name": "status",
+              "value": "duplicate_lead",
+              "type": "string"
+            },
+            {
+              "id": "ebc293e8-2e32-449b-ab33-493cdf3ab06e",
+              "name": "isDuplicate",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "1f2f0dea-a2c5-47c9-84b2-adfeb70d2731",
+              "name": "reason",
+              "value": "email_already_exists",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        832,
+        -160
+      ],
+      "id": "2e46e517-19f1-47ce-b60d-018e12fb3ba8",
+      "name": "Duplicate Lead Status"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lead Scoring Function\n// Each item = 1 lead\n\nconst leads = $input.all();\n\nfor (const item of leads) {\n  const lead = item.json;\n\n  let score = 0;\n\n  // -------------------------\n  // 1. Email Domain Scoring\n  // -------------------------\n  if (lead.email) {\n    const domain = lead.email.split('@')[1].toLowerCase();\n\n    // Business email scoring\n    if (!domain.includes(\"gmail\") && \n        !domain.includes(\"yahoo\") && \n        !domain.includes(\"outlook\")) \n    {\n      score += 15;  // business email\n    } else {\n      score += 5;   // free email\n    }\n  }\n\n  // -------------------------\n  // 2. Phone Number Scoring\n  // -------------------------\n  if (lead.phone) {\n    score += 10;\n\n    if (lead.phone.startsWith(\"+880\")) {\n      score += 5;\n    }\n  }\n\n  // -------------------------\n  // 3. Source Scoring\n  // -------------------------\n  const src = (lead.source || \"\").toLowerCase();\n\n  const sourceScoreTable = {\n    \"google\": 20,\n    \"linkedin\": 15,\n    \"facebook\": 10,\n    \"website\": 10,\n    \"direct\": 10,\n  };\n\n  score += sourceScoreTable[src] || 0;\n\n  // -------------------------\n  // 4. Message Quality Scoring\n  // -------------------------\n  if (lead.message) {\n    if (lead.message.length > 60) {\n      score += 10;\n    }\n\n    const keywords = [\"help\", \"service\", \"quote\", \"price\", \"support\"];\n    for (const word of keywords) {\n      if (lead.message.toLowerCase().includes(word)) {\n        score += 5;\n        break;\n      }\n    }\n  }\n\n  // -------------------------\n  // 5. Add NL Score to Lead JSON\n  // -------------------------\n  lead.lead_score = score;\n\n  // Assign Lead Category\n  if (score >= 40) {\n    lead.lead_grade = \"A (Hot Lead)\";\n  } else if (score >= 20) {\n    lead.lead_grade = \"B (Warm Lead)\";\n  } else {\n    lead.lead_grade = \"C (Cold Lead)\";\n  }\n}\n\nreturn leads;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        -96
+      ],
+      "id": "19a52598-e04d-47c9-9c45-831595a4eca3",
+      "name": "Lead Scoring"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "GPT-4O-MINI"
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=Create a short, professional lead summary using the following data.\n\nLead Data:\nFirst Name: {{$json[\"First name\"]}}\nLast Name: {{$json[\"Lastname\"]}}\nEmail: {{$json[\"Email\"]}}\nPhone: {{$json[\"Phone\"]}}\nCompany: {{$json[\"Company\"]}}\nWebsite: {{$json[\"website\"]}}\nSource: {{$json[\"source\"]}}\nMessage: {{$json[\"message\"]}}\nLead Score: {{$json[\"lead_score\"]}}\nLead Grade: {{$json[\"lead_grade\"]}}\nDuplicate Lead: {{$json[\"isDuplicate\"]}}\nStatus: {{$json[\"status\"]}}\nReason: {{$json[\"reason\"]}}\n\nInstructions:\n1. Create a 2–3 sentence lead summary in simple professional English.\n2. Mention lead priority using the lead grade (A/B/C).\n3. Suggest one next action for the sales team.\n4. Return ONLY this JSON format:\n\n{\n  \"summary\": \"...\",\n  \"priority\": \"...\",\n  \"next_action\": \"...\"\n}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -32
+      ],
+      "id": "383157a5-7138-4cf9-aa23-de0317f18956",
+      "name": "AI Lead Summary",
+      "credentials": {
+        "openAiApi": {
+          "id": "iiKnRCbkUNN3Vj2V",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "5624801694",
+        "text": "={{ \n(() => { \n  const o = JSON.parse($json.output[0].content[0].text);\n\n  return (\n    \"📌 *New Lead Summary*\\n\\n\" +\n    \"👤 *Summary*: \" + o.summary + \"\\n\" +\n    \"⭐ *Priority*: \" + o.priority + \"\\n\" +\n    \"➡️ *Next Action*: \" + o.next_action + \"\\n\\n\" +\n    \"_This message was sent automatically by the Lead Qualification Workflow._\"\n  );\n})() \n}}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1696,
+        -32
+      ],
+      "id": "6a4a054d-7abf-44b4-aa3b-312eeb30fdf2",
+      "name": "Lead Notify",
+      "webhookId": "746efff9-242c-417b-a67c-7374e275319a",
+      "credentials": {
+        "telegramApi": {
+          "id": "XiVc5Rk5toTZzuv5",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d60b548e-871c-43c6-aa88-5372d375474b",
+              "name": "status",
+              "value": "new_lead",
+              "type": "string"
+            },
+            {
+              "id": "ebc293e8-2e32-449b-ab33-493cdf3ab06e",
+              "name": "isDuplicate",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "1f2f0dea-a2c5-47c9-84b2-adfeb70d2731",
+              "name": "reason",
+              "value": "email_already_exists",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        832,
+        -16
+      ],
+      "id": "f0dd1edb-5f51-4a31-965d-cd63a73bbf6a",
+      "name": "New Lead Status"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ef68b462-f046-4e3a-b942-c4a58cde5849",
+              "leftValue": "={{ $('Lead Scoring').item.json.lead_score }}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1504,
+        -32
+      ],
+      "id": "f96fe511-26a5-44f5-a92e-171ec634fba3",
+      "name": "Check Qualified Lead."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Receive New Lead (webhook)": {
+      "main": [
+        [
+          {
+            "node": "Clean Lead Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Lead Data": {
+      "main": [
+        [
+          {
+            "node": "Check Invalid Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Temp Mail Domain": {
+      "main": [
+        [
+          {
+            "node": "Set Rejected Temp Email Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find Duplicate Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Temp Domain": {
+      "main": [
+        [
+          {
+            "node": "Check Temp Mail Domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Duplicate Lead": {
+      "main": [
+        [
+          {
+            "node": "Check Duplicate Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Duplicate Lead": {
+      "main": [
+        [
+          {
+            "node": "Set Rejected Duplicate status",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Duplicate Lead Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rewrite message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "New Lead Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rewrite message": {
+      "main": [
+        [
+          {
+            "node": "Add Lead Google Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Invalid Lead": {
+      "main": [
+        [
+          {
+            "node": "Find Temp Domain",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejects Invalid Lead Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Duplicate Lead Status": {
+      "main": [
+        [
+          {
+            "node": "Lead Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead Scoring": {
+      "main": [
+        [
+          {
+            "node": "AI Lead Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Lead Summary": {
+      "main": [
+        [
+          {
+            "node": "Check Qualified Lead.",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New Lead Status": {
+      "main": [
+        [
+          {
+            "node": "Lead Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Qualified Lead.": {
+      "main": [
+        [
+          {
+            "node": "Lead Notify",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lead Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "35bf3262-4411-45c5-9bd8-a6287856860a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "2ace09ade82fdc0aaeb6bedb7198c20b7eb878f5e3b211a381c7422fe028319e"
+  },
+  "id": "9TlbZ0TcIttHJuMT",
+  "tags": []
+}
